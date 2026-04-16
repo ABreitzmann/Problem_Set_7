@@ -1,0 +1,250 @@
+---
+title: "Problem Set 7: Rags to Riches TV and the American Dream "
+author: Allison Breitzmann
+output: pdf_document
+---
+
+
+```{r setup, include = FALSE}
+options(width = 100)
+knitr::opts_chunk$set(error = TRUE)
+```
+
+
+## Background 
+
+Does exposure to "rags-to-riches" television programming affect Americans' outlook on life and society? A recent paper investigates this question using an experiment that exposed respondents to different types of programming and measured their attitudes. This exercise is based on:
+
+> Kim, Eunji (2023), "Entertaining Beliefs in Economic Mobility". *American Journal of Political Science*, 67: 39-54. [https://doi.org/10.1111/ajps.12702]()
+
+In this experiment, the author showed five minute clips of different TV shows that either focused on "rags-to-riches" story lines or a control show. The "rags to riches" shows were clips from *Shark Tank*, *America's Got Talent*, *American Ninja Warrior*, or *Toy Box*. The control show was *Cesar 911*, a reality TV show about dog behavior. Assignment to treatment or control was randomized. After watching, respondents answered questions measuring their optimism and their beliefs about whether society is fair (system justification).
+
+A total of 763 respondents were collected via Mechanical Turk. The data file is `tv_experiment.csv` and contains the following variables: 
+
+| Name           | Description                                                              |
+|:---------------|:-------------------------------------------------------------------------|
+| `subject_id`     | Unique respondent identifier.      | 
+| `optimism`   | An index of personal optimism (e.g., "I usually expect the best," "I'm always optimistic about my future"). Ranges from 1 (strongly disagree) to 5 (strongly agree). |
+| `system_justification` | An index of system justification beliefs (e.g., "I find society to be fair," "Everyone has a fair shot at wealth and happiness"). Ranges from 1 (strongly disagree) to 5 (strongly agree).                    |
+| `rags_to_riches`  | Treatment indicator: 1 = watched a rags-to-riches clip, 0 = watched the control clip.            |
+| `republican`      | Whether the respondent identifies as Republican (1 = yes, 0 = no).                             |
+| `democrat`      | Whether the respondent identifies as Democrat (1 = yes, 0 = no).                |
+
+
+
+\newpage
+
+## Question 1 (5 points)
+
+Load the data into R and name it `tv`. Using the **full sample** (all 763 respondents), create a new variable called `show` that takes the value `"Rags to Riches"` when `rags_to_riches` is 1 and `"Control"` when it is 0.
+
+Then, use `group_by()`/`summarize()`/`pivot_wider()` to calculate the difference in mean **optimism** between the treatment and control groups. Save this as `optimism_ate`, a 1x3 tibble with columns for the control mean, the rags-to-riches mean, and the ATE (named `ATE`). (Be careful with capitalization and spaces in variable names---you may need backticks.)
+
+Report the ATE in the text of your write-up and briefly interpret it.
+
+**Rubric**: 1pt for the file rendering (autograder); 1pt for the `show` variable (autograder); 2pts for correct `optimism_ate` tibble (autograder); 1pt write-up and interpretation (PDF).
+
+## Answer 1
+```{r}
+library(tidyverse)
+tv <- read_csv("data/tv_experiment.csv") |>
+  mutate(show = if_else(rags_to_riches == 1, "Rags to Riches", "Control"))
+optimism_ate <- tv |>
+  group_by(show) |>
+  summarize(mean_optimism = mean(optimism)) |>
+  pivot_wider(names_from = show,
+              values_from = mean_optimism) |>
+  mutate(ATE = `Rags to Riches` - Control)
+optimism_ate
+```
+Individuals who watch Rags to Riches television programming rate themselves on average 0.13 points more optimistic than those who watch other programming. 
+\newpage
+
+## Question 2 (10 Points)
+
+In the first line of the code chunk for this question use the following code:
+
+```{r eval=FALSE}
+library(infer)
+set.seed(53706)
+```
+
+Using `rep_slice_sample()`, generate 1,000 bootstrap replications of the estimated ATE from Question 1. Save the result as `boot_optimism`, a tibble with 1,000 rows and at minimum the columns `replicate` and `ATE`.
+
+**Hint:** After `rep_slice_sample()`, you will need to use the same `group_by()`/`summarize()`/`pivot_wider()`/`mutate()` pipeline as in Q1, but now grouping by *both* `replicate` and `show`.
+
+Using these bootstrap replications, calculate:
+
+- A **95%** confidence interval for the ATE, saved as `ci_95` (a 1x2 tibble with columns `lower` and `upper`).
+- A **99%** confidence interval for the ATE, saved as `ci_99` (same format).
+
+Use `ggplot()` and `geom_histogram()` to plot the bootstrap distribution as a **density histogram**. Overlay **both** confidence intervals on the same plot using vertical lines. Use different line types or colors so a reader can distinguish the 95% and 99% intervals. Add informative labels and a legend.
+
+In the writeup: do both CIs contain zero? Which is wider, and why?
+
+
+**Rubric:** 4pts for correct `boot_optimism` tibble (autograder); 1pt for correct `ci_95` (autograder); 1pt for correct `ci_99` (autograder); 3pts for plot (PDF); 1pt for write up (PDF). 
+
+## Answer 2
+```{r}
+library(infer)
+set.seed(53706)
+
+boots_optimism <- tv |>
+  rep_slice_sample(prop = 1, replace = TRUE, reps = 1000) |>
+  group_by(replicate, show) |>
+  summarize(mean_optimism = mean(optimism)) |>
+  pivot_wider(names_from = show,
+              values_from = mean_optimism) |>
+  mutate(ATE = `Rags to Riches` - Control)
+boots_optimism
+
+ci_95 <- boots_optimism |>
+  select(replicate, ATE) |>
+  get_confidence_interval(level = 0.95, type = "percentile")
+ci_95
+
+ci_99 <- boots_optimism |>
+  select(replicate, ATE) |>
+  get_confidence_interval(level = 0.99, type = "percentile")
+ci_99
+
+boots_optimism |>
+  ggplot(aes(x = ATE)) +
+  geom_histogram(aes(y = after_stat(density))) +
+  geom_vline(xintercept = c(ci_95$lower_ci,ci_95$upper_ci), color = "blue") +
+ geom_vline(xintercept = c(ci_99$lower_ci, ci_99$upper_ci), color = "red") +
+  labs(title = "Average Effect watching Rags to Riches TV on optimism",
+       x = "Average Treatement Effect",
+       y = "Density")
+```
+
+Both confidence intervals contain the value 0, with the 99% confidence Interval being wider than the 95%
+
+
+\newpage
+
+## Question 3 (4 points)
+
+Suppose a colleague argues: "A 99% confidence interval is always better than a 95% confidence interval because you are more confident."  Do you agree or disagree? Explain the tradeoff between confidence level and interval width. In your answer, also explain how to correctly interpret a 95% confidence interval in terms of repeated sampling.
+
+**Rubric:** 2pts for explaining the tradeoff (PDF); 2pts for correct repeated-sampling interpretation (PDF).
+
+## Answer 3
+A 99% confidence interval is not always better than a 95% confidence interval. While the 99% CI means that 99/100 repeated samples will contain the population parameter, the higher percentage points of confidence mean a wider range of data included. 
+
+Fix up
+
+\newpage
+
+## Question 4 (5 points)
+
+The researchers hypothesize that rags-to-riches TV might affect people differently depending on how optimistic they already are. To investigate, create a new variable called `baseline_group` in the `tv` data that equals `"High"` if a respondent's `optimism` score is **greater than or equal to** the median of `optimism` in the full sample, and `"Low"` otherwise.
+
+Then, calculate the ATE of the treatment (`show`) on **system justification** (`system_justification`) separately for the `"High"` and `"Low"` baseline optimism groups. Also calculate the difference between these two group-specific ATEs (High minus Low). Save the result as `sjs_by_opt`, a 1-row tibble with columns `ATE_High`, `ATE_Low`, and `Interaction`.
+
+**Hint**: You will need to use `group_by()` with both `show` and `baseline_group`, then `pivot_wider()` with `names_from = c(show, baseline_group)`.
+
+In the write-up, report and interpret the interaction. Does the treatment affect high- and low-optimism respondents differently?
+
+**Rubric**: 1pt for correctly creating `baseline_group` (autograder); 2pts for correct `sjs_by_opt` tibble (autograder); 2pts for interpretation (PDF). 
+
+## Answer 4
+```{r}
+sjs_by_opt <- tv |>
+  mutate(baseline_group = if_else(optimism >= median(optimism), "High", "Low"))
+sjs_by_opt
+sjs_by_opt |>
+  group_by(baseline_group, show) |>
+  summarize(mean = mean(optimism)) |>
+  pivot_wider(names_from = c(show, baseline_group),
+              values_from = mean) |>
+  mutate(ATE_High = `Rags to Riches_High` - Control_High,
+         ATE_Low = `Rags to Riches_Low` - Control_Low,
+         Interaction = ATE_High - ATE_Low) |>
+  select(ATE_High, ATE_Low, Interaction)
+  
+```
+Watching Rags to Riches TV has a greater, positive impact on individuals with low optimism, raising thier self-reported optimism by 0.128 points. Meanwhile, Rags to Riches TV had little to no impact on individuals with already high optimism, droping their optimism by 0.0001 points
+
+\newpage
+
+## Question 5 (11 points)
+
+In the first line of the code chunk for this question use the following code:
+
+```{r eval=FALSE}
+set.seed(53706)
+```
+
+Use `rep_slice_sample()` to generate 1,000 bootstrap replications of the interaction from Question 4. The resulting tibble should have 1,000 rows and columns `replicate`, `ATE_High`, `ATE_Low`, and `Interaction`. Save this tibble as `boot_interaction`. 
+
+**Important note:** When bootstrapping an interaction that involves a variable you created from the data (like `baseline_group`, which depends on the sample median), think carefully: should you recompute the median within each bootstrap sample, or hold it fixed at the original sample median? Use the original sample median (that is, use the `baseline_group` variable you already created in Q4). Briefly explain in your writeup why this is the right approach.
+
+Construct a 95% confidence interval for the interaction and save it as `interaction_ci_95`, a 1x2 tibble with columns `lower` and `upper`.
+
+Use `ggplot()` and `geom_histogram()` to plot the bootstrap distribution of the interaction as a density histogram, with the confidence interval overlaid as vertical lines. Use informative labels.
+
+In the writeup, discuss: does the CI contain zero? What does that tell us about whether the treatment effect differs between high- and low-optimism respondents?
+
+
+ **Rubric**: 5pts for correct `boot_interaction` tibble (autograder); 2pts for correct `interaction_ci_95` (autograder); 3pts for plot (PDF); 1pt for write up (PDF). 
+
+## Answer 5
+```{r}
+
+boot_interaction <- sjs_by_opt |>
+  rep_slice_sample(prop = 1, replace = TRUE, reps = 1000) |>
+  group_by(replicate, baseline_group, show) |>
+  summarize(mean_optimism = mean(optimism)) |>
+  pivot_wider(names_from = c(show, baseline_group),
+              values_from = mean_optimism) |>
+  mutate(ATE_High = `Rags to Riches_High` - Control_High,
+         ATE_Low = `Rags to Riches_Low` - Control_Low,
+         Interaction = ATE_High - ATE_Low) |>
+  select(replicate, ATE_High, ATE_Low, Interaction)
+ 
+boot_interaction
+
+ci_95 <- boot_interaction |>
+  select(replicate, Interaction) |>
+  get_confidence_interval(level = 0.95, type = "percentile")
+ci_95
+
+ci_99 <- boot_interaction |>
+  select(replicate, Interaction) |>
+  get_confidence_interval(level = 0.99, type = "percentile")
+ci_99
+
+boot_interaction |>
+  ggplot(aes(x = Interaction)) +
+  geom_histogram(aes(y = after_stat(density))) +
+  geom_vline(xintercept = c(ci_95$lower_ci, ci_95$upper_ci), color = "blue") +
+ geom_vline(xintercept = c(ci_99$lower_ci, ci_99$upper_ci), color = "red")
+
+```
+Both Confidence Intervals contain Zero, meaning we can not say treatment meaning differs between high and low optimism respondants. 
+
+\newpage
+
+## Question 6 (AI disclosure statement)
+
+Please explain whether you used AI for this assignment. If yes, describe exactly how you used it. 
+
+As a reminder, if your code appears to be simply generated by giving the assignment (or individual questions) to an LLM and asking for a complete solution, the entire problem set will be graded with 0 points.
+
+Using AI to ask clarification questions or to get help with mistakes and errors when you are stuck is completely fine, as long as you clearly disclose it.
+
+Please write your answer below.
+
+## Answer 6
+
+I don't use AI
+
+\newpage
+
+# Code Printout (DO NOT EDIT BELOW THIS)
+
+```{r print-code, ref.label=knitr::all_labels(), echo = TRUE, eval=FALSE}
+
+```
